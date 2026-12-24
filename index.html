@@ -49,6 +49,11 @@ h1, h2, h3, p { margin: 0; }
 .icon { width: 56px; height: 56px; border-radius: 12px; display: grid; place-items: center; }
 .icon:hover { background: #cfd5dc; }
 
+.sync { min-height: 48px; padding: 0 14px; border-radius: 12px; display: flex; align-items: center; gap: 9px; font-weight: 700; white-space: nowrap; }
+.sync:hover { background: #cfd5dc; }
+.sync.wait { background: var(--tresor); }
+.sync.bad { background: var(--bad); color: #fff; }
+
 /* ---------- handover ---------- */
 main { flex: 1; min-height: 0; }
 #view-handover { height: 100%; display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(360px, 1fr); gap: 20px; padding: 4px 24px 24px; }
@@ -160,6 +165,7 @@ main { flex: 1; min-height: 0; }
 .rhead { display: flex; align-items: end; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 24px; }
 .rhead h1 { font: 850 clamp(38px, 5vw, 68px)/1 var(--display); font-stretch: 114%; letter-spacing: -.035em; }
 .rhead p { font-size: 19px; margin-top: 8px; }
+.rhead .btns { display: flex; gap: 10px; flex-wrap: wrap; }
 .filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 18px; align-items: center; }
 .search { flex: 1 1 280px; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 16px; background: var(--paper); border-radius: 12px; border: 2px solid transparent; }
 .search:focus-within { border-color: var(--ink); }
@@ -202,6 +208,13 @@ dialog h2 { font: 800 30px/1 var(--display); font-stretch: 110%; }
 dialog h3 { font-size: 19px; margin-top: 26px; }
 dialog p { color: var(--ink-2); margin: 4px 0 12px; }
 dialog .top { display: flex; justify-content: space-between; align-items: center; }
+dialog label { display: block; font-weight: 700; margin-top: 16px; }
+dialog label input:not([type=checkbox]) { margin-top: 6px; }
+dialog .foot { display: flex; gap: 10px; margin-top: 22px; flex-wrap: wrap; }
+dialog .foot .btn { flex: 1; }
+dialog .check { margin-top: 10px; padding: 0; }
+dialog .msg { margin: 16px 0 0; padding: 12px 14px; font-weight: 650; color: var(--ink); background: #eceff2; }
+dialog .msg.no { background: var(--bad); color: #fff; }
 dialog .test { width: 100%; height: 60px; border: 2px solid var(--ink); border-radius: 12px; padding: 0 16px; font: 500 16px var(--code); }
 .verdict { margin-top: 12px; min-height: 62px; padding: 14px 16px; font-weight: 700; font-size: 19px; background: #eceff2; overflow-wrap: anywhere; }
 .verdict.ok { background: var(--done); color: #fff; }
@@ -222,6 +235,11 @@ dialog .test { width: 100%; height: 60px; border: 2px solid var(--ink); border-r
   body { height: auto; min-height: 100%; }
   .bar { padding: 10px 14px; gap: 6px; }
   .brand span { display: none; }
+  .brand:has(~ .sync:is(.wait, .bad)) i { display: none; }
+  .bar:has(.sync:is(.wait, .bad)) .tabs button { padding: 0 11px; }
+  .bar:has(.sync:is(.wait, .bad)) .icon { width: 48px; }
+  .sync { padding: 0 8px; } .sync:not(.wait, .bad) span { display: none; }
+  .rhead .btns { width: 100%; } .rhead .btn { flex: 1; padding: 0 12px; }
   .tabs button { padding: 0 16px; }
   #view-handover { height: auto; grid-template-rows: auto auto; padding: 4px 12px 24px; }
   .stage { min-height: 66svh; padding: 24px 20px 20px; border-radius: 18px; }
@@ -269,6 +287,7 @@ dialog .test { width: 100%; height: 60px; border: 2px solid var(--ink); border-r
     <button type="button" role="tab" id="tab-handover" aria-controls="view-handover" aria-selected="true">Scan</button>
     <button type="button" role="tab" id="tab-report" aria-controls="view-report" aria-selected="false">Report</button>
   </div>
+  <button type="button" class="sync" id="sync" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 19a5 5 0 0 1-.6-10A6.500 6.500 0 0 1 19 10.500 4.300 4.300 0 0 1 18 19z"/></svg><span id="sync-text"></span></button>
   <button type="button" class="icon" id="mute" aria-label="Sound"></button>
   <button type="button" class="icon" id="open-settings" aria-label="Check a badge" title="Check a badge">
     <svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="16" rx="2"/><path d="M9 5V2h6v3"/><circle cx="12" cy="11.5" r="2.2"/><path d="M8 18c.6-2 2-3 4-3s3.400 1 4 3"/></svg>
@@ -309,7 +328,8 @@ dialog .test { width: 100%; height: 60px; border: 2px solid var(--ink); border-r
   <section id="view-report" role="tabpanel" aria-labelledby="tab-report" hidden>
     <div class="wrap">
       <div class="rhead"><div><h1>Report</h1><p id="summary"></p></div>
-        <button type="button" class="btn solid" id="export-btn"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Export CSV</button></div>
+        <div class="btns"><button type="button" class="btn" id="connect-btn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 19a5 5 0 0 1-.6-10A6.500 6.500 0 0 1 19 10.500 4.300 4.300 0 0 1 18 19z"/></svg><span>Connect Google Sheet</span></button>
+        <button type="button" class="btn solid" id="export-btn"><svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></svg>Export CSV</button></div></div>
       <div class="filters">
         <label class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" placeholder="Find a parcel, order or name" aria-label="Find a parcel, order or name"></label>
         <div class="tabs" id="range" role="group" aria-label="Period"><button type="button" data-days="1">Today</button><button type="button" data-days="7">7 days</button><button type="button" data-days="0">All</button></div>
@@ -328,9 +348,23 @@ dialog .test { width: 100%; height: 60px; border: 2px solid var(--ink); border-r
   <div class="verdict" id="verdict" role="status">Waiting for a badge</div>
 </dialog>
 
+<dialog id="google" aria-labelledby="google-title">
+  <div class="top"><h2 id="google-title">Google Sheet</h2><button type="button" class="icon" id="close-google" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button></div>
+  <form id="google-form" novalidate>
+    <p style="margin-top:14px">Every handover on this tablet is also saved to your company sheet.</p>
+    <label>Web app address<input class="test" id="g-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…/exec"></label>
+    <label>Key<input class="test" id="g-key" type="password" autocomplete="off" placeholder="From the Handover menu in the sheet"></label>
+    <label>Name of this tablet<input class="test" id="g-tablet" autocomplete="off" maxlength="40" placeholder="Tresor iPad 1"></label>
+    <label class="check" id="g-old-row"><input type="checkbox" id="g-old"><span id="g-old-text"></span></label>
+    <p class="msg" id="g-msg" role="status" hidden></p>
+    <div class="foot"><button type="submit" class="btn solid" id="g-save">Connect</button><button type="button" class="btn" id="g-off">Disconnect</button></div>
+  </form>
+</dialog>
+
 <script>
 const STORAGE_LOGS = 'handover_logs_v2';
 const STORAGE_MUTE = 'handover_mute_v2';
+const STORAGE_GOOGLE = 'handover_google_v1';
 const STORAGE_DRAFT = 'handover_draft_v1';
 const $ = id => document.getElementById(id);
 const X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
@@ -449,6 +483,144 @@ function nextBatchId(logs) {
   return prefix + String(last + 1).padStart(3, '0');
 }
 
+function newId() {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function setVoided(l, voided) {
+  // Always later than the last change, even if the tablet's clock was moved back.
+  const at = Math.max(Date.now(), l.changedAt ? new Date(l.changedAt).getTime() + 1 : 0);
+  return { ...l, voided, uid: l.uid || newId(), changedAt: new Date(at).toISOString() };
+}
+
+/* ---------- Google Sheet ---------- */
+
+// The address and key stay on this tablet. A record counts as sent only once the script confirms
+// it: its "synced" value then equals its "changedAt". Anything else is sent again later.
+const GOOGLE_URL = /^https:\/\/script\.google\.com\/(a\/)?(macros\/)?([\w.-]+\/)?(macros\/)?s\/[\w-]+\/exec$/;
+const GOOGLE_ERRORS = {
+  key: 'The key is wrong or was replaced. Copy it again from the Handover menu in the sheet.',
+  data: 'The sheet refused the data. Check that the newest script version is deployed.',
+  busy: 'The sheet is busy. Trying again shortly.',
+  reach: 'Google could not be reached. Check the internet connection, and that the web app is deployed with access for “Anyone”.'
+};
+let google = null;
+try { google = JSON.parse(localStorage.getItem(STORAGE_GOOGLE)); } catch (_) {}
+let googleError = '';
+let sending = false;
+
+const unsent = () => google ? loadLogs().filter(l => l.changedAt && l.synced !== l.changedAt) : [];
+
+async function callGoogle(to, body) {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 45000);
+  try {
+    // text/plain keeps this a simple request, which is the only kind Apps Script accepts from other sites.
+    const res = await fetch(to.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit', body: JSON.stringify({ key: to.key, tablet: to.tablet, ...body }), signal: stop.signal });
+    const answer = await res.json();
+    return answer.ok ? { saved: answer.saved || [] } : { error: GOOGLE_ERRORS[answer.error] ? answer.error : 'data' };
+  } catch (_) {
+    return { error: 'reach' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function sendToGoogle() {
+  renderSync();
+  if (sending || !google) return;
+  sending = true;
+  try {
+    for (let batch; google && (batch = unsent().slice(0, 100)).length;) {
+      const to = google;
+      const answer = await callGoogle(to, { records: batch.map(l => ({ uid: l.uid, batchId: l.batchId, waybill: l.waybill, order: l.order === '—' ? '' : l.order, giver: l.sender.username, receiver: l.receiver.username, completedAt: l.completedAt, changedAt: l.changedAt, voided: l.voided })) });
+      if (to !== google) break;
+      googleError = answer.error || '';
+      if (answer.error) break;
+      const sent = new Map(batch.filter(l => answer.saved.includes(l.uid)).map(l => [l.uid, l.changedAt]));
+      // Read the log again: it may have changed while this was on its way.
+      if (!sent.size || !saveLogs(loadLogs().map(l => sent.get(l.uid) === l.changedAt && l.uid ? { ...l, synced: l.changedAt } : l))) { googleError = 'data'; break; }
+      renderSync();
+    }
+  } finally {
+    sending = false;
+    renderSync();
+  }
+}
+
+function renderSync() {
+  const n = unsent().length, el = $('sync');
+  const bad = n && (googleError === 'key' || googleError === 'data');
+  el.hidden = !google;
+  el.className = `sync ${bad ? 'bad' : n ? 'wait' : ''}`;
+  $('sync-text').textContent = bad ? `${n} not sent` : n ? `${n} to send` : 'All sent';
+  el.setAttribute('aria-label', `Google Sheet: ${$('sync-text').textContent}`);
+  $('connect-btn').querySelector('span').textContent = google ? 'Google Sheet' : 'Connect Google Sheet';
+}
+
+function googleMessage(text, bad = false) {
+  $('g-msg').hidden = !text;
+  $('g-msg').className = `msg ${bad ? 'no' : ''}`;
+  $('g-msg').textContent = text;
+}
+function openGoogle() {
+  stopCamera();
+  const old = loadLogs().length, n = unsent().length;
+  $('g-url').value = google?.url || '';
+  $('g-key').value = google?.key || '';
+  $('g-tablet').value = google?.tablet || '';
+  $('g-old').checked = false;
+  $('g-old-row').hidden = Boolean(google) || !old;
+  $('g-old-text').textContent = `Also send the ${plural(old)} already on this tablet`;
+  $('g-off').hidden = !google;
+  $('g-save').textContent = google ? 'Save and send' : 'Connect';
+  googleMessage(!google ? '' : n ? `${plural(n)} waiting. ${GOOGLE_ERRORS[googleError] || 'Sending…'}` : 'Connected. Everything is sent.', Boolean(n && googleError));
+  $('google').showModal();
+}
+$('sync').onclick = $('connect-btn').onclick = openGoogle;
+$('close-google').onclick = () => $('google').close();
+$('google').addEventListener('close', () => { $('g-key').value = ''; focusScan(); });
+$('google-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const to = { url: $('g-url').value.trim(), key: $('g-key').value.trim(), tablet: $('g-tablet').value.trim() };
+  if (!GOOGLE_URL.test(to.url)) return googleMessage('That is not a web app address. It starts with https://script.google.com and ends with /exec.', true);
+  if (!to.key) return googleMessage('Enter the key from the Handover menu in the sheet.', true);
+  if (!to.tablet) return googleMessage('Give this tablet a name, so the sheet shows where a handover was made.', true);
+  $('g-save').disabled = true;
+  googleMessage('Checking the connection…');
+  const answer = await callGoogle(to, { action: 'test' });
+  $('g-save').disabled = false;
+  if (answer.error) return googleMessage(GOOGLE_ERRORS[answer.error], true);
+  if (!google) {
+    const withOld = $('g-old').checked;
+    const logs = loadLogs().map(l => {
+      const changedAt = l.changedAt || l.completedAt;
+      return { ...l, uid: l.uid || newId(), changedAt, synced: withOld ? undefined : changedAt };
+    });
+    if (!saveLogs(logs)) return googleMessage('This tablet is out of storage. Export the report, then free up space.', true);
+  }
+  try { localStorage.setItem(STORAGE_GOOGLE, JSON.stringify(to)); } catch (_) { return googleMessage('Could not save the connection on this tablet.', true); }
+  google = to;
+  googleError = '';
+  $('google').close();
+  sendToGoogle();
+});
+$('g-off').onclick = () => {
+  const n = unsent().length;
+  if (n && $('g-off').dataset.sure !== '1') {
+    $('g-off').dataset.sure = '1';
+    return googleMessage(`${plural(n)} not sent yet. Tap Disconnect again to stop anyway. They stay on this tablet.`, true);
+  }
+  delete $('g-off').dataset.sure;
+  localStorage.removeItem(STORAGE_GOOGLE);
+  google = null;
+  googleError = '';
+  $('google').close();
+  renderSync();
+};
+window.addEventListener('online', sendToGoogle);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) sendToGoogle(); });
+setInterval(() => { if (unsent().length) sendToGoogle(); }, 60000);
+
 /* ---------- sound ---------- */
 
 let audio = null;
@@ -548,7 +720,7 @@ function complete() {
   const completedAt = new Date().toISOString();
   const records = state.parcels.map((p, i) => ({
     id: `${batchId}-${String(i + 1).padStart(2, '0')}`, batchId, waybill: p.waybill, order: p.order || '—',
-    completedAt, voided: false, sender: state.giver, receiver: state.receiver
+    completedAt, voided: false, sender: state.giver, receiver: state.receiver, uid: newId(), changedAt: completedAt
   }));
   if (!saveLogs([...records, ...logs])) {
     state.receiver = null;
@@ -559,6 +731,7 @@ function complete() {
   stopCamera();
   showPad(false);
   say(''); beep('done'); drawBars('', true); render();
+  sendToGoogle();
 }
 
 function startNew() {
@@ -574,9 +747,10 @@ function startNew() {
 // Voids the saved records (they stay in the report as voided) and reopens the same handover.
 function undoDone() {
   const id = state.done.batchId;
-  if (!saveLogs(loadLogs().map(l => l.batchId === id ? { ...l, voided: true } : l))) return say('Could not undo. Try again.', true);
+  if (!saveLogs(loadLogs().map(l => l.batchId === id ? setVoided(l, true) : l))) return say('Could not undo. Try again.', true);
   state.done = null;
   state.receiver = null;
+  sendToGoogle();
   drawBars(state.giver.username); render();
   say('Undone. Change the parcels, or scan the Returns badge again.');
   focusScan();
@@ -654,7 +828,7 @@ function render(landed = false) {
 // A scanner types into the focused field. This one keeps the focus without opening the
 // on-screen keyboard (inputmode=none); the Type button turns the keyboard on.
 function focusScan() {
-  if ($('view-handover').hidden || $('settings').open) return;
+  if ($('view-handover').hidden || document.querySelector('dialog[open]')) return;
   $('scan').focus({ preventScroll: true });
 }
 $('scan').addEventListener('keydown', e => {
@@ -1038,7 +1212,8 @@ $('rows').addEventListener('click', e => {
   const voiding = b.textContent.trim().startsWith('Void');
   const keyOf = l => [l.batchId, l.completedAt, l.sender.username, l.receiver.username].join('|');
   const key = b.closest('details').dataset.key;
-  if (!saveLogs(loadLogs().map(l => (b.dataset.voidAll ? keyOf(l) === key : l.id === b.dataset.void && keyOf(l) === key) ? { ...l, voided: voiding } : l))) return;
+  if (!saveLogs(loadLogs().map(l => (b.dataset.voidAll ? keyOf(l) === key : l.id === b.dataset.void && keyOf(l) === key) ? setVoided(l, voiding) : l))) return;
+  sendToGoogle();
   if (voiding) $('show-void').checked = true;
   renderReport();
 });
@@ -1097,6 +1272,7 @@ renderMute();
 drawBars('HANDOVER');
 render();
 focusScan();
+sendToGoogle();
 setTimeout(() => loadReader().catch(() => {}), 300);
 </script>
 <!-- Barcode reader: zxing-wasm 3.1.9 (MIT), which contains ZXing-C++ (Apache-2.0). Built in so it works offline. -->
