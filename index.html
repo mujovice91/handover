@@ -501,7 +501,9 @@ const GOOGLE_ERRORS = {
   key: 'The key is wrong or was replaced. Copy it again from the Handover menu in the sheet.',
   data: 'The sheet refused the data. Check that the newest script version is deployed.',
   busy: 'The sheet is busy. Trying again shortly.',
-  reach: 'Google could not be reached. Check the internet connection, and that the web app is deployed with access for “Anyone”.'
+  post: 'The script is running, but it did not accept data. Paste the whole script again and save it. Then choose Deploy, Manage deployments, Edit, New version, with access for “Anyone”.',
+  slow: 'Google took too long to answer. Trying again shortly.',
+  reach: 'This tablet cannot reach the script. Open the web app address in a new tab on this tablet. If it asks for a sign-in, set the access to “Anyone”. If it does not load, the network blocks it.'
 };
 let google = null;
 try { google = JSON.parse(localStorage.getItem(STORAGE_GOOGLE)); } catch (_) {}
@@ -510,20 +512,49 @@ let sending = false;
 
 const unsent = () => google ? loadLogs().filter(l => l.changedAt && l.synced !== l.changedAt) : [];
 
-async function callGoogle(to, body) {
+let googleDetail = '';
+
+// Company accounts get an address with the domain in it. That form can redirect, which drops the
+// data, so the plain form of the same address is tried first.
+function googleUrls(url) {
+  const id = url.match(/\/s\/([\w-]+)\/exec$/)[1];
+  return [...new Set([`https://script.google.com/macros/s/${id}/exec`, url])];
+}
+async function fetchText(url, options, seconds) {
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), 45000);
+  const timer = setTimeout(() => stop.abort(), seconds * 1000);
   try {
-    // text/plain keeps this a simple request, which is the only kind Apps Script accepts from other sites.
-    const res = await fetch(to.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit', body: JSON.stringify({ key: to.key, tablet: to.tablet, ...body }), signal: stop.signal });
-    const answer = await res.json();
-    return answer.ok ? { saved: answer.saved || [] } : { error: GOOGLE_ERRORS[answer.error] ? answer.error : 'data' };
-  } catch (_) {
-    return { error: 'reach' };
+    const res = await fetch(url, { credentials: 'omit', cache: 'no-store', ...options, signal: stop.signal });
+    return { status: res.status, text: await res.text() };
+  } catch (e) {
+    return { failed: e.name === 'AbortError' ? 'timeout' : 'blocked' };
   } finally {
     clearTimeout(timer);
   }
 }
+
+async function callGoogle(to, body) {
+  const notes = [];
+  // text/plain keeps this a simple request, which is the only kind Apps Script accepts from other sites.
+  const options = { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ key: to.key, tablet: to.tablet, ...body }) };
+  for (const url of googleUrls(to.url)) {
+    const res = await fetchText(url, options, 45);
+    try {
+      const answer = JSON.parse(res.text);
+      googleDetail = '';
+      return answer.ok ? { saved: answer.saved || [] } : { error: GOOGLE_ERRORS[answer.error] ? answer.error : 'data' };
+    } catch (_) {}
+    notes.push(`send: ${res.failed || (/Handover is running/.test(res.text) ? 'redirected' : `page ${res.status}`)}`);
+    if (res.failed === 'timeout') { googleDetail = notes.join(', '); return { error: 'slow' }; }
+  }
+  // Sending failed. See whether the script can be opened at all, to name the right cause.
+  const open = await fetchText(googleUrls(to.url)[0], {}, 20);
+  const running = /Handover is running/.test(open.text || '');
+  notes.push(`open: ${running ? 'ok' : open.failed || `page ${open.status}`}`, navigator.onLine ? 'online' : 'offline');
+  googleDetail = notes.join(', ');
+  return { error: running ? 'post' : 'reach' };
+}
+const googleErrorText = error => GOOGLE_ERRORS[error] + (googleDetail ? ` (Details: ${googleDetail})` : '');
 
 async function sendToGoogle() {
   renderSync();
@@ -549,7 +580,7 @@ async function sendToGoogle() {
 
 function renderSync() {
   const n = unsent().length, el = $('sync');
-  const bad = n && (googleError === 'key' || googleError === 'data');
+  const bad = n && ['key', 'data', 'post'].includes(googleError);
   el.hidden = !google;
   el.className = `sync ${bad ? 'bad' : n ? 'wait' : ''}`;
   $('sync-text').textContent = bad ? `${n} not sent` : n ? `${n} to send` : 'All sent';
@@ -573,7 +604,7 @@ function openGoogle() {
   $('g-old-text').textContent = `Also send the ${plural(old)} already on this tablet`;
   $('g-off').hidden = !google;
   $('g-save').textContent = google ? 'Save and send' : 'Connect';
-  googleMessage(!google ? '' : n ? `${plural(n)} waiting. ${GOOGLE_ERRORS[googleError] || 'Sending…'}` : 'Connected. Everything is sent.', Boolean(n && googleError));
+  googleMessage(!google ? '' : n ? `${plural(n)} waiting. ${googleError ? googleErrorText(googleError) : 'Sending…'}` : 'Connected. Everything is sent.', Boolean(n && googleError));
   $('google').showModal();
 }
 $('sync').onclick = $('connect-btn').onclick = openGoogle;
@@ -589,7 +620,7 @@ $('google-form').addEventListener('submit', async e => {
   googleMessage('Checking the connection…');
   const answer = await callGoogle(to, { action: 'test' });
   $('g-save').disabled = false;
-  if (answer.error) return googleMessage(GOOGLE_ERRORS[answer.error], true);
+  if (answer.error) return googleMessage(googleErrorText(answer.error), true);
   if (!google) {
     const withOld = $('g-old').checked;
     const logs = loadLogs().map(l => {
