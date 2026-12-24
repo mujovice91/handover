@@ -314,6 +314,7 @@ dialog .test { width: 100%; height: 60px; border: 2px solid var(--ink); border-r
       <div class="after" id="after" hidden>
         <button type="button" class="btn" id="next-btn">New handover</button>
         <button type="button" class="btn ghost" id="undo-btn">Undo</button>
+        <button type="button" class="btn ghost" id="send-btn" hidden>Send to Google</button>
       </div>
     </div>
 
@@ -355,6 +356,7 @@ dialog .test { width: 100%; height: 60px; border: 2px solid var(--ink); border-r
     <label>Web app address<input class="test" id="g-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/…/exec"></label>
     <label>Key<input class="test" id="g-key" type="password" autocomplete="off" placeholder="From the Handover menu in the sheet"></label>
     <label>Name of this tablet<input class="test" id="g-tablet" autocomplete="off" maxlength="40" placeholder="Tresor iPad 1"></label>
+    <label class="check"><input type="checkbox" id="g-tab"><span>Only our company can open the web app</span></label>
     <label class="check" id="g-old-row"><input type="checkbox" id="g-old"><span id="g-old-text"></span></label>
     <p class="msg" id="g-msg" role="status" hidden></p>
     <div class="foot"><button type="submit" class="btn solid" id="g-save">Connect</button><button type="button" class="btn" id="g-off">Disconnect</button></div>
@@ -503,7 +505,7 @@ const GOOGLE_ERRORS = {
   busy: 'The sheet is busy. Trying again shortly.',
   post: 'The script is running, but it did not accept data. Paste the whole script again and save it. Then choose Deploy, Manage deployments, Edit, New version, with access for “Anyone”.',
   slow: 'Google took too long to answer. Trying again shortly.',
-  reach: 'This tablet cannot reach the script. Open the web app address in a new tab on this tablet. If it asks for a sign-in, set the access to “Anyone”. If it does not load, the network blocks it.'
+  reach: 'This tablet cannot reach the script. Open the web app address in a new tab on this tablet. If it asks for a sign-in, tick “Only our company can open the web app”. If it does not load, the network blocks it.'
 };
 let google = null;
 try { google = JSON.parse(localStorage.getItem(STORAGE_GOOGLE)); } catch (_) {}
@@ -556,20 +558,73 @@ async function callGoogle(to, body) {
 }
 const googleErrorText = error => GOOGLE_ERRORS[error] + (googleDetail ? ` (Details: ${googleDetail})` : '');
 
+const forGoogle = l => ({ uid: l.uid, batchId: l.batchId, waybill: l.waybill, order: l.order === '—' ? '' : l.order, giver: l.sender.username, receiver: l.receiver.username, completedAt: l.completedAt, changedAt: l.changedAt, voided: l.voided });
+
+// Pairs of record id and the version that was saved. The log is read again here, because a
+// record may have changed while it was on its way.
+function markSent(pairs) {
+  const sent = new Map(pairs.map(([uid, at]) => [uid, new Date(at).getTime()]));
+  return sent.size > 0 && saveLogs(loadLogs().map(l => l.uid && sent.get(l.uid) === new Date(l.changedAt).getTime() ? { ...l, synced: l.changedAt } : l));
+}
+
+// Company-only web apps refuse data from other websites, so the records travel in a tab that is
+// signed in to Google. Browsers open tabs only on a tap, so this runs from a button.
+const STORAGE_WAIT = 'handover_google_wait';
+let googleTab = null;
+function sendInTab() {
+  stopCamera();
+  const nonce = newId();
+  const body = { key: google.key, tablet: google.tablet, records: unsent().slice(0, 100).map(forGoogle) };
+  const bytes = new TextEncoder().encode(JSON.stringify({ nonce, body }));
+  let raw = '';
+  bytes.forEach(b => { raw += String.fromCharCode(b); });
+  try { localStorage.setItem(STORAGE_WAIT, nonce); } catch (_) {}
+  const url = `${google.url}?send=1#${btoa(raw).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`;
+  googleTab = window.open(url, '_blank');
+  if (!googleTab) location.href = url;
+}
+function googleResult(result) {
+  if (!google?.tab || !result || !result.handover || result.handover !== localStorage.getItem(STORAGE_WAIT)) return;
+  localStorage.removeItem(STORAGE_WAIT);
+  try { googleTab?.close(); } catch (_) {}
+  googleDetail = '';
+  googleError = result.ok ? '' : GOOGLE_ERRORS[result.error] ? result.error : 'data';
+  if (result.ok) {
+    google.ok = true;
+    try { localStorage.setItem(STORAGE_GOOGLE, JSON.stringify(google)); } catch (_) {}
+    if (Array.isArray(result.saved) && result.saved.length && !markSent(result.saved)) googleError = 'data';
+  }
+  renderSync();
+  if (googleError) { if (!$('google').open) openGoogle(); } else focusScan();
+}
+window.addEventListener('message', e => {
+  if (/^https:\/\/([\w-]+\.)*(script\.google|googleusercontent)\.com$/.test(e.origin)) googleResult(e.data);
+});
+// The other way back: the button on the Google page.
+function readReturn() {
+  const found = location.hash.match(/^#google=(.+)$/);
+  if (!found) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  try { googleResult(JSON.parse(decodeURIComponent(found[1]))); } catch (_) {}
+}
+// Another tab of this app may have received the result or changed the log.
+window.addEventListener('storage', () => {
+  try { google = JSON.parse(localStorage.getItem(STORAGE_GOOGLE)); } catch (_) {}
+  renderSync();
+});
+
 async function sendToGoogle() {
   renderSync();
-  if (sending || !google) return;
+  if (sending || !google || google.tab) return;
   sending = true;
   try {
     for (let batch; google && (batch = unsent().slice(0, 100)).length;) {
       const to = google;
-      const answer = await callGoogle(to, { records: batch.map(l => ({ uid: l.uid, batchId: l.batchId, waybill: l.waybill, order: l.order === '—' ? '' : l.order, giver: l.sender.username, receiver: l.receiver.username, completedAt: l.completedAt, changedAt: l.changedAt, voided: l.voided })) });
+      const answer = await callGoogle(to, { records: batch.map(forGoogle) });
       if (to !== google) break;
       googleError = answer.error || '';
       if (answer.error) break;
-      const sent = new Map(batch.filter(l => answer.saved.includes(l.uid)).map(l => [l.uid, l.changedAt]));
-      // Read the log again: it may have changed while this was on its way.
-      if (!sent.size || !saveLogs(loadLogs().map(l => sent.get(l.uid) === l.changedAt && l.uid ? { ...l, synced: l.changedAt } : l))) { googleError = 'data'; break; }
+      if (!markSent(batch.filter(l => answer.saved.includes(l.uid)).map(l => [l.uid, l.changedAt]))) { googleError = 'data'; break; }
       renderSync();
     }
   } finally {
@@ -581,9 +636,11 @@ async function sendToGoogle() {
 function renderSync() {
   const n = unsent().length, el = $('sync');
   const bad = n && ['key', 'data', 'post'].includes(googleError);
+  const check = google?.tab && !google.ok;
   el.hidden = !google;
-  el.className = `sync ${bad ? 'bad' : n ? 'wait' : ''}`;
-  $('sync-text').textContent = bad ? `${n} not sent` : n ? `${n} to send` : 'All sent';
+  $('send-btn').hidden = !(google?.tab && n);
+  el.className = `sync ${bad ? 'bad' : n || check ? 'wait' : ''}`;
+  $('sync-text').textContent = bad ? `${n} not sent` : n ? (google.tab ? `Send ${n}` : `${n} to send`) : check ? 'Check' : 'All sent';
   el.setAttribute('aria-label', `Google Sheet: ${$('sync-text').textContent}`);
   $('connect-btn').querySelector('span').textContent = google ? 'Google Sheet' : 'Connect Google Sheet';
 }
@@ -599,15 +656,20 @@ function openGoogle() {
   $('g-url').value = google?.url || '';
   $('g-key').value = google?.key || '';
   $('g-tablet').value = google?.tablet || '';
+  $('g-tab').checked = Boolean(google?.tab);
   $('g-old').checked = false;
   $('g-old-row').hidden = Boolean(google) || !old;
   $('g-old-text').textContent = `Also send the ${plural(old)} already on this tablet`;
   $('g-off').hidden = !google;
   $('g-save').textContent = google ? 'Save and send' : 'Connect';
-  googleMessage(!google ? '' : n ? `${plural(n)} waiting. ${googleError ? googleErrorText(googleError) : 'Sending…'}` : 'Connected. Everything is sent.', Boolean(n && googleError));
+  googleMessage(!google ? '' : n ? `${plural(n)} waiting. ${googleError ? googleErrorText(googleError) : google.tab ? 'Tap Save and send.' : 'Sending…'}` : googleError ? googleErrorText(googleError) : google.tab && !google.ok ? 'Not checked yet. Tap Save and send.' : 'Connected. Everything is sent.', Boolean(google && googleError));
   $('google').showModal();
 }
-$('sync').onclick = $('connect-btn').onclick = openGoogle;
+$('connect-btn').onclick = openGoogle;
+$('sync').onclick = () => google?.tab && unsent().length && !googleError ? sendInTab() : openGoogle();
+$('send-btn').onclick = sendInTab;
+// Addresses with a company domain in them are usually company-only.
+$('g-url').addEventListener('input', () => { $('g-tab').checked = /^https:\/\/script\.google\.com\/a\//.test($('g-url').value.trim()); });
 $('close-google').onclick = () => $('google').close();
 $('google').addEventListener('close', () => { $('g-key').value = ''; focusScan(); });
 $('google-form').addEventListener('submit', async e => {
@@ -616,9 +678,10 @@ $('google-form').addEventListener('submit', async e => {
   if (!GOOGLE_URL.test(to.url)) return googleMessage('That is not a web app address. It starts with https://script.google.com and ends with /exec.', true);
   if (!to.key) return googleMessage('Enter the key from the Handover menu in the sheet.', true);
   if (!to.tablet) return googleMessage('Give this tablet a name, so the sheet shows where a handover was made.', true);
+  if ($('g-tab').checked) to.tab = true;
   $('g-save').disabled = true;
   googleMessage('Checking the connection…');
-  const answer = await callGoogle(to, { action: 'test' });
+  const answer = to.tab ? {} : await callGoogle(to, { action: 'test' });
   $('g-save').disabled = false;
   if (answer.error) return googleMessage(googleErrorText(answer.error), true);
   if (!google) {
@@ -633,7 +696,7 @@ $('google-form').addEventListener('submit', async e => {
   google = to;
   googleError = '';
   $('google').close();
-  sendToGoogle();
+  if (to.tab) { renderSync(); sendInTab(); } else sendToGoogle();
 });
 $('g-off').onclick = () => {
   const n = unsent().length;
@@ -1303,6 +1366,7 @@ renderMute();
 drawBars('HANDOVER');
 render();
 focusScan();
+readReturn();
 sendToGoogle();
 setTimeout(() => loadReader().catch(() => {}), 300);
 </script>

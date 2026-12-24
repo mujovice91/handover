@@ -16,6 +16,15 @@ Do this with a company Google account.
 4. Reload the sheet. In the new **Handover** menu, choose **Show key for tablets** and copy the key.
 5. On each tablet, open **Report > Connect Google Sheet**. Enter the address, the key and a name for the tablet.
 
+### If "Anyone" is not offered
+
+Choose access for your company in step 3, and tick **Only our company can open the web app** in step 5.
+Each tablet must be signed in to a company Google account in its browser. After a handover, tap **Send**:
+a Google tab opens, saves the records and closes again. Nothing is sent without that tap.
+If the app moves to another address, change `APP_URL` in the script.
+
+### Good to know
+
 "Anyone" lets the tablets reach the script without a Google sign-in. Records are only accepted with the key,
 and the script never returns what is in the sheet. Never put the key in this repository.
 If a tablet is lost, choose **Replace key** in the Handover menu and enter the new key on the other tablets.
